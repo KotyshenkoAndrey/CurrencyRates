@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="BCrypt.Net-Next" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\UserService.Application\UserService.Application.csproj" />
+    <ProjectReference Include="..\..\Persistence\CurrencyRates.Persistence\CurrencyRates.Persistence.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\CurrencyRates.BuildingBlocks.Auth\CurrencyRates.BuildingBlocks.Auth.csproj" />
+  </ItemGroup>
+</Project>

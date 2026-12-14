@@ -1,0 +1,129 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: currencyrates-postgres
+    environment:
+      POSTGRES_DB: currency_rates
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d currency_rates"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: currencyrates-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrator:
+    build:
+      context: .
+      dockerfile: src/Migrator/Dockerfile
+    container_name: currencyrates-migrator
+    environment:
+      ConnectionStrings__Default: Host=postgres;Port=5432;Database=currency_rates;Username=postgres;Password=${POSTGRES_PASSWORD:-postgres}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  user-service:
+    build:
+      context: .
+      dockerfile: src/UserService/UserService.Api/Dockerfile
+    container_name: currencyrates-user
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Default: Host=postgres;Port=5432;Database=currency_rates;Username=postgres;Password=${POSTGRES_PASSWORD:-postgres}
+      Jwt__Issuer: CurrencyRates.UserService
+      Jwt__Audience: CurrencyRates
+      Jwt__Key: ${JWT_KEY:-1234512345123451234512345123451234512345}
+      Jwt__AccessTokenMinutes: "60"
+      Redis__Connection: redis:6379
+      Redis__BlacklistPrefix: "jwt:blacklist:"
+    ports:
+      - "8081:8080"
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  finance-service:
+    build:
+      context: .
+      dockerfile: src/FinanceService/FinanceService.Api/Dockerfile
+    container_name: currencyrates-finance
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Default: Host=postgres;Port=5432;Database=currency_rates;Username=postgres;Password=${POSTGRES_PASSWORD:-postgres}
+      Jwt__Issuer: CurrencyRates.UserService
+      Jwt__Audience: CurrencyRates
+      Jwt__Key: ${JWT_KEY:-1234512345123451234512345123451234512345}
+      Jwt__AccessTokenMinutes: "60"
+      Redis__Connection: redis:6379
+      Redis__BlacklistPrefix: "jwt:blacklist:"
+    ports:
+      - "8082:8080"
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  currency-worker:
+    build:
+      context: .
+      dockerfile: src/CurrencyWorker/Dockerfile
+    container_name: currencyrates-worker
+    environment:
+      ConnectionStrings__Default: Host=postgres;Port=5432;Database=currency_rates;Username=postgres;Password=${POSTGRES_PASSWORD:-postgres}
+      Cbr__Url: https://www.cbr.ru/scripts/XML_daily.asp
+      Cbr__IntervalMinutes: "60"
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: src/ApiGateway/Dockerfile
+    container_name: currencyrates-gateway
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      Jwt__Issuer: CurrencyRates.UserService
+      Jwt__Audience: CurrencyRates
+      Jwt__Key: ${JWT_KEY:-1234512345123451234512345123451234512345}
+      Jwt__AccessTokenMinutes: "60"
+      Redis__Connection: redis:6379
+      Redis__BlacklistPrefix: "jwt:blacklist:"
+      Services__UserService__BaseUrl: http://user-service:8080/
+      Services__FinanceService__BaseUrl: http://finance-service:8080/
+    ports:
+      - "8080:8080"
+    depends_on:
+      user-service:
+        condition: service_started
+      finance-service:
+        condition: service_started
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
